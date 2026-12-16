@@ -386,9 +386,9 @@ private fun SettingsScreen(model: VaultModel, activity: FragmentActivity) = Colu
     HorizontalDivider()
     Text("Look", style = MaterialTheme.typography.titleMedium)
     Text("Background")
-    Swatches(BACKGROUNDS.map { it.color to it.name }, model.look.background) { model.look.setBackground(it) }
+    Swatches(BACKGROUNDS.map { it.color to it.name }, model.look.background) { model.look.chooseBackground(it) }
     Text("Accent colour")
-    Swatches(ACCENTS.map { it.color to it.name }, model.look.accent) { model.look.setAccent(it) }
+    Swatches(ACCENTS.map { it.color to it.name }, model.look.accent) { model.look.chooseAccent(it) }
     TextButton({ model.message = ""; model.screen = Screen.Cards }) { Text("Back") }
 }
 

@@ -41,8 +41,8 @@ class ThemePrefs(context: Context) {
     var accent by mutableIntStateOf(prefs.getInt("accent", 0).coerceIn(ACCENTS.indices))
         private set
 
-    fun setBackground(i: Int) { background = i; prefs.edit().putInt("background", i).apply() }
-    fun setAccent(i: Int) { accent = i; prefs.edit().putInt("accent", i).apply() }
+    fun chooseBackground(i: Int) { background = i; prefs.edit().putInt("background", i).apply() }
+    fun chooseAccent(i: Int) { accent = i; prefs.edit().putInt("accent", i).apply() }
 
     fun scheme(): ColorScheme {
         val bg = BACKGROUNDS[background]
