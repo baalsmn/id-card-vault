@@ -16,7 +16,7 @@ class CardEdgesTest {
 
     @Test fun findsCardInsideMargin() {
         val e = CardEdges.find(image(400, 300, 40, 25, 360, 227), 400, 300)!!
-        assertEquals(40, e[0], 2); assertEquals(25, e[1], 2); assertEquals(360, e[2], 2); assertEquals(227, e[3], 2)
+        assertEquals(40.0, e[0].toDouble(), 2.0); assertEquals(25.0, e[1].toDouble(), 2.0); assertEquals(360.0, e[2].toDouble(), 2.0); assertEquals(227.0, e[3].toDouble(), 2.0)
     }
 
     @Test fun plainPhotoGivesNothing() {
