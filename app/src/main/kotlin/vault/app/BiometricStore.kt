@@ -61,16 +61,20 @@ class BiometricStore(context: Context) {
             val cipher = Cipher.getInstance("AES/GCM/NoPadding").apply {
                 init(Cipher.DECRYPT_MODE, keyStore.getKey(alias, null) as SecretKey, GCMParameterSpec(128, data, 0, 12))
             }
-            prompt(activity, cipher, onFail) { onKey(it.doFinal(data, 12, data.size - 12)) }
+            prompt(activity, cipher, onFail, "Use passphrase") { onKey(it.doFinal(data, 12, data.size - 12)) }
         } catch (e: Exception) {
             disable() // fingerprints changed, or the key is gone
             onFail("Fingerprint unlock was reset. Use your passphrase.")
         }
     }
 
-    private fun prompt(activity: FragmentActivity, cipher: Cipher, onFail: (String) -> Unit, onOk: (Cipher) -> Unit) {
+    private fun prompt(
+        activity: FragmentActivity, cipher: Cipher, onFail: (String) -> Unit, negative: String = "Cancel", onOk: (Cipher) -> Unit,
+    ) {
         val callback = object : BiometricPrompt.AuthenticationCallback() {
-            override fun onAuthenticationError(code: Int, message: CharSequence) = onFail(message.toString())
+            override fun onAuthenticationError(code: Int, message: CharSequence) =
+                // Closing the prompt on purpose is not an error: report it as an empty message.
+                onFail(if (code in QUIET) "" else message.toString())
             override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
                 try {
                     onOk(result.cryptoObject!!.cipher!!)
@@ -82,9 +86,15 @@ class BiometricStore(context: Context) {
         val info = BiometricPrompt.PromptInfo.Builder()
             .setTitle("ID Vault")
             .setAllowedAuthenticators(BIOMETRIC_STRONG)
-            .setNegativeButtonText("Cancel")
+            .setNegativeButtonText(negative)
             .build()
         BiometricPrompt(activity, ContextCompat.getMainExecutor(activity), callback)
             .authenticate(info, BiometricPrompt.CryptoObject(cipher))
+    }
+
+    private companion object {
+        val QUIET = setOf(
+            BiometricPrompt.ERROR_NEGATIVE_BUTTON, BiometricPrompt.ERROR_USER_CANCELED, BiometricPrompt.ERROR_CANCELED,
+        )
     }
 }

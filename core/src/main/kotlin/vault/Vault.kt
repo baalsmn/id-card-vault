@@ -84,6 +84,9 @@ class Vault(private val root: File) {
 
     fun exists() = headerFile.isFile
 
+    /** Deletes the vault on this device and every card in it. */
+    fun erase() { dir.deleteRecursively() }
+
     fun create(passphrase: CharArray, params: KdfParams = KdfParams()): Pair<Session, String> {
         check(!exists()) { "Vault already exists" }
         val dek = Crypto.randomBytes(32)

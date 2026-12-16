@@ -12,6 +12,8 @@ import kotlinx.coroutines.withContext
 import vault.*
 
 sealed class Screen {
+    object Start : Screen()
+    object Restore : Screen()
     object Setup : Screen()
     object Unlock : Screen()
     class ShowRecovery(val key: String) : Screen()
@@ -40,7 +42,7 @@ class VaultModel(app: Application) : AndroidViewModel(app) {
     private var job: Job? = null
     val biometric = BiometricStore(app)
 
-    var screen by mutableStateOf<Screen>(if (vault.exists()) Screen.Unlock else Screen.Setup)
+    var screen by mutableStateOf<Screen>(Screen.Start)
     var cards by mutableStateOf(listOf<Card>())
         private set
     var draft = Draft()
@@ -74,7 +76,13 @@ class VaultModel(app: Application) : AndroidViewModel(app) {
         work("Could not read the cards", { s.cards() }) { cards = it; screen = next }
     }
 
-    fun create(pass: CharArray) = work("Could not create the vault", { vault.create(pass).also { pass.fill('\u0000') } }) {
+    val hasVault get() = vault.exists()
+
+    /** Makes a new, empty vault. Any vault already on this phone is erased first. */
+    fun create(pass: CharArray) = work("Could not create the vault", {
+        if (vault.exists()) { biometric.disable(); vault.erase() }
+        vault.create(pass).also { pass.fill('\u0000') }
+    }) {
         session = it.first
         screen = Screen.ShowRecovery(it.second)
     }
@@ -101,7 +109,7 @@ class VaultModel(app: Application) : AndroidViewModel(app) {
         busy = false
         message = ""
         pickerOpen = false
-        screen = if (vault.exists()) Screen.Unlock else Screen.Setup
+        screen = Screen.Start
     }
 
     fun edit(card: Card?) {

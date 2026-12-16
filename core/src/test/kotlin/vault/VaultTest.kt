@@ -26,6 +26,14 @@ class VaultTest {
         assertArrayEquals(byteArrayOf(1, 2, 3), c.front)
     }
 
+    @Test fun eraseAllowsNewVault() {
+        val dir = tmp.newFolder()
+        vault(dir).create(pass, fast).first.save(card())
+        vault(dir).erase()
+        assertFalse(vault(dir).exists())
+        assertTrue(vault(dir).create(pass, fast).first.cards().isEmpty())
+    }
+
     @Test fun wrongPassphraseFails() {
         val v = vault()
         v.create(pass, fast)

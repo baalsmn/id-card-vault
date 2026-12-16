@@ -10,6 +10,12 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.autofill.ContentType
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.contentType
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -54,10 +60,20 @@ fun App(model: VaultModel, activity: FragmentActivity, modifier: Modifier) {
         return
     }
     BackHandler(screen is Screen.Edit || screen is Screen.Settings) { model.message = ""; model.screen = Screen.Cards }
-    Column(modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    BackHandler(screen is Screen.Setup || screen is Screen.Unlock || screen is Screen.Restore) {
+        model.message = ""; model.screen = Screen.Start
+    }
+    val centered = screen is Screen.Start || screen is Screen.Unlock || screen is Screen.Setup || screen is Screen.Restore
+    Column(
+        modifier.fillMaxSize().padding(20.dp),
+        verticalArrangement = if (centered) Arrangement.spacedBy(12.dp, Alignment.CenterVertically) else Arrangement.spacedBy(12.dp),
+        horizontalAlignment = if (centered) Alignment.CenterHorizontally else Alignment.Start,
+    ) {
         if (model.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-        if (model.message.isNotEmpty()) Text(model.message, color = MaterialTheme.colorScheme.tertiary)
+        if (model.message.isNotEmpty()) Text(model.message, color = MaterialTheme.colorScheme.tertiary, textAlign = if (centered) TextAlign.Center else null)
         when (screen) {
+            Screen.Start -> Start(model)
+            Screen.Restore -> RestoreScreen(model)
             Screen.Setup -> Setup(model)
             Screen.Unlock -> Unlock(model, activity)
             is Screen.ShowRecovery -> Recovery(model, screen.key)
@@ -70,13 +86,27 @@ fun App(model: VaultModel, activity: FragmentActivity, modifier: Modifier) {
 }
 
 @Composable
-private fun SecretField(value: String, onChange: (String) -> Unit, label: String) {
+private fun SecretField(
+    value: String, onChange: (String) -> Unit, label: String,
+    autofill: ContentType? = null, focus: FocusRequester? = null,
+) {
     var visible by remember { mutableStateOf(false) }
+    var mod = Modifier.fillMaxWidth()
+    // Lets password managers such as 1Password fill in or save the passphrase.
+    if (autofill != null) mod = mod.semantics { contentType = autofill }
+    if (focus != null) mod = mod.focusRequester(focus)
     OutlinedTextField(
-        value, onChange, Modifier.fillMaxWidth(), label = { Text(label) }, singleLine = true,
+        value, onChange, mod, label = { Text(label) }, singleLine = true,
         visualTransformation = if (visible) VisualTransformation.None else PasswordVisualTransformation(),
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
-        trailingIcon = { TextButton({ visible = !visible }) { Text(if (visible) "Hide" else "Show") } },
+        trailingIcon = {
+            IconButton({ visible = !visible }) {
+                Icon(
+                    painterResource(if (visible) R.drawable.ic_visibility_off else R.drawable.ic_visibility),
+                    if (visible) "Hide" else "Show",
+                )
+            }
+        },
     )
 }
 
@@ -94,7 +124,7 @@ private fun PassphraseCheck(first: String, repeat: String) {
 
 /** Asks for a file, then for the passphrase or recovery key that opens it. */
 @Composable
-private fun RestoreSection(model: VaultModel) {
+private fun RestoreScreen(model: VaultModel) {
     var uri by remember { mutableStateOf<android.net.Uri?>(null) }
     var secret by remember { mutableStateOf("") }
     var useKey by remember { mutableStateOf(false) }
@@ -102,32 +132,54 @@ private fun RestoreSection(model: VaultModel) {
         model.pickerOpen = false
         uri = it
     }
-    OutlinedButton({ model.pickerOpen = true; picker.launch(arrayOf("*/*")) }) { Text("Restore from backup") }
-    val chosen = uri ?: return
-    Text("Restoring replaces every card now on this phone.")
-    SecretField(secret, { secret = it }, if (useKey) "Backup's recovery key" else "Backup's passphrase")
+    Text("Open vault backup", style = MaterialTheme.typography.headlineSmall)
+    if (model.hasVault) Text("Opening a backup replaces every card now on this phone.", textAlign = TextAlign.Center)
+    OutlinedButton({ model.pickerOpen = true; picker.launch(arrayOf("*/*")) }) {
+        Text(if (uri == null) "Choose backup file" else "Choose a different file")
+    }
+    val chosen = uri ?: return BackToStart(model)
+    SecretField(secret, { secret = it }, if (useKey) "Backup's recovery key" else "Backup's passphrase",
+        if (useKey) null else ContentType.Password)
     TextButton({ useKey = !useKey; secret = "" }) { Text(if (useKey) "Use passphrase" else "Use recovery key") }
     Button({
         model.restore(chosen, if (useKey) Secret.Recovery(secret) else Secret.Passphrase(secret.toCharArray()))
-    }, enabled = !model.busy && secret.isNotEmpty()) { Text("Restore") }
+    }, enabled = !model.busy && secret.isNotEmpty()) { Text("Open backup") }
+    BackToStart(model)
+}
+
+@Composable
+private fun BackToStart(model: VaultModel) = TextButton({ model.message = ""; model.screen = Screen.Start }) { Text("Back") }
+
+@Composable
+private fun Start(model: VaultModel) {
+    Text("ID Vault", style = MaterialTheme.typography.displaySmall)
+    Spacer(Modifier.height(24.dp))
+    val wide = Modifier.fillMaxWidth(0.8f)
+    if (model.hasVault) Button({ model.message = ""; model.screen = Screen.Unlock }, wide) { Text("Unlock your vault") }
+    OutlinedButton({ model.message = ""; model.screen = Screen.Restore }, wide) { Text("Open vault backup") }
+    OutlinedButton({ model.message = ""; model.screen = Screen.Setup }, wide) { Text("Create new vault") }
 }
 
 @Composable
 private fun Setup(model: VaultModel) = Column(
-    Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)
+    Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp),
+    horizontalAlignment = Alignment.CenterHorizontally,
 ) {
     var a by remember { mutableStateOf("") }
     var b by remember { mutableStateOf("") }
     Text("Create your vault", style = MaterialTheme.typography.headlineSmall)
-    Text("Use at least $MIN_PASSPHRASE characters; several random words work well. Nobody can reset it.")
-    SecretField(a, { a = it }, "Passphrase")
-    SecretField(b, { b = it }, "Repeat passphrase")
+    Text("Use at least $MIN_PASSPHRASE characters; several random words work well. Nobody can reset it.", textAlign = TextAlign.Center)
+    if (model.hasVault) Text(
+        "This phone already has a vault. Creating a new one erases it and all its cards.",
+        color = MaterialTheme.colorScheme.error, textAlign = TextAlign.Center,
+    )
+    SecretField(a, { a = it }, "Passphrase", ContentType.NewPassword)
+    SecretField(b, { b = it }, "Repeat passphrase", ContentType.NewPassword)
     PassphraseCheck(a, b)
     Button({ model.create(a.toCharArray()) }, enabled = !model.busy && a.length >= MIN_PASSPHRASE && a == b) {
         Text("Create")
     }
-    HorizontalDivider()
-    RestoreSection(model)
+    BackToStart(model)
 }
 
 @Composable
@@ -142,18 +194,33 @@ private fun Recovery(model: VaultModel, key: String) {
 private fun Unlock(model: VaultModel, activity: FragmentActivity) {
     var secret by remember { mutableStateOf("") }
     var useKey by remember { mutableStateOf(false) }
+    val focus = remember { FocusRequester() }
+    val bio = model.biometric.available && model.biometric.enabled()
+    val fingerprint = {
+        model.message = ""
+        model.biometric.unlock(activity, { msg ->
+            if (msg.isNotEmpty()) model.message = msg
+            // Closed the prompt or chose the passphrase: go straight to typing it.
+            focus.requestFocus()
+        }) { model.unlockWithKey(it) }
+    }
+    // Ask for the fingerprint as soon as the screen opens.
+    LaunchedEffect(Unit) { if (bio) fingerprint() else focus.requestFocus() }
     Text("Unlock", style = MaterialTheme.typography.headlineSmall)
-    SecretField(secret, { secret = it }, if (useKey) "Recovery key" else "Passphrase")
+    SecretField(secret, { secret = it }, if (useKey) "Recovery key" else "Passphrase",
+        if (useKey) null else ContentType.Password, focus)
     Button({
         model.unlock(if (useKey) Secret.Recovery(secret) else Secret.Passphrase(secret.toCharArray()))
         secret = ""
     }, enabled = !model.busy && secret.isNotEmpty()) { Text("Unlock") }
-    if (model.biometric.available && model.biometric.enabled()) {
-        OutlinedButton({
-            model.biometric.unlock(activity, { model.message = it }) { model.unlockWithKey(it) }
-        }) { Text("Use fingerprint") }
+    if (bio) {
+        IconButton(fingerprint, Modifier.size(72.dp)) {
+            Icon(painterResource(R.drawable.ic_fingerprint), "Unlock with fingerprint", Modifier.size(56.dp),
+                tint = MaterialTheme.colorScheme.primary)
+        }
     }
     TextButton({ useKey = !useKey; secret = "" }) { Text(if (useKey) "Use passphrase" else "Forgot passphrase?") }
+    BackToStart(model)
 }
 
 @Composable
@@ -291,7 +358,7 @@ private fun SettingsScreen(model: VaultModel, activity: FragmentActivity) = Colu
         model.pickerOpen = true
         saver.launch("idvault-${java.time.LocalDate.now()}.idvault")
     }, enabled = !model.busy) { Text("Save encrypted backup") }
-    RestoreSection(model)
+    OutlinedButton({ model.lock(); model.screen = Screen.Restore }, enabled = !model.busy) { Text("Open vault backup") }
 
     if (model.biometric.available) OutlinedButton({
         if (bioOn) { model.biometric.disable(); bioOn = false }
@@ -300,9 +367,9 @@ private fun SettingsScreen(model: VaultModel, activity: FragmentActivity) = Colu
 
     HorizontalDivider()
     Text("Change passphrase", style = MaterialTheme.typography.titleMedium)
-    SecretField(current, { current = it }, "Current")
-    SecretField(next, { next = it }, "New (at least $MIN_PASSPHRASE characters)")
-    SecretField(repeat, { repeat = it }, "Repeat new")
+    SecretField(current, { current = it }, "Current", ContentType.Password)
+    SecretField(next, { next = it }, "New (at least $MIN_PASSPHRASE characters)", ContentType.NewPassword)
+    SecretField(repeat, { repeat = it }, "Repeat new", ContentType.NewPassword)
     if (next.isNotEmpty() || repeat.isNotEmpty()) PassphraseCheck(next, repeat)
     Button({
         model.changePassphrase(current.toCharArray(), next.toCharArray())
