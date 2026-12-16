@@ -19,6 +19,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.fragment.app.FragmentActivity
 import vault.Secret
@@ -50,11 +51,27 @@ fun App(model: VaultModel, activity: FragmentActivity, modifier: Modifier) {
 }
 
 @Composable
-private fun SecretField(value: String, onChange: (String) -> Unit, label: String) = OutlinedTextField(
-    value, onChange, Modifier.fillMaxWidth(), label = { Text(label) }, singleLine = true,
-    visualTransformation = PasswordVisualTransformation(),
-    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
-)
+private fun SecretField(value: String, onChange: (String) -> Unit, label: String) {
+    var visible by remember { mutableStateOf(false) }
+    OutlinedTextField(
+        value, onChange, Modifier.fillMaxWidth(), label = { Text(label) }, singleLine = true,
+        visualTransformation = if (visible) VisualTransformation.None else PasswordVisualTransformation(),
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
+        trailingIcon = { TextButton({ visible = !visible }) { Text(if (visible) "Hide" else "Show") } },
+    )
+}
+
+/** Says live why a new passphrase can't be used yet, so the button is never grey without a reason. */
+@Composable
+private fun PassphraseCheck(first: String, repeat: String) {
+    val (text, ok) = when {
+        first.length < MIN_PASSPHRASE -> "${first.length} of $MIN_PASSPHRASE characters, ${MIN_PASSPHRASE - first.length} more needed" to false
+        repeat.isEmpty() -> "Long enough. Now repeat it." to false
+        first != repeat -> "The two passphrases don't match yet" to false
+        else -> "✓ Passphrases match" to true
+    }
+    Text(text, color = if (ok) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error)
+}
 
 /** Asks for a file, then for the passphrase or recovery key that opens it. */
 @Composable
@@ -86,6 +103,7 @@ private fun Setup(model: VaultModel) = Column(
     Text("Use at least $MIN_PASSPHRASE characters; several random words work well. Nobody can reset it.")
     SecretField(a, { a = it }, "Passphrase")
     SecretField(b, { b = it }, "Repeat passphrase")
+    PassphraseCheck(a, b)
     Button({ model.create(a.toCharArray()) }, enabled = !model.busy && a.length >= MIN_PASSPHRASE && a == b) {
         Text("Create")
     }
@@ -211,6 +229,7 @@ private fun SettingsScreen(model: VaultModel, activity: FragmentActivity) = Colu
     SecretField(current, { current = it }, "Current")
     SecretField(next, { next = it }, "New (at least $MIN_PASSPHRASE characters)")
     SecretField(repeat, { repeat = it }, "Repeat new")
+    if (next.isNotEmpty() || repeat.isNotEmpty()) PassphraseCheck(next, repeat)
     Button({
         model.changePassphrase(current.toCharArray(), next.toCharArray())
         current = ""; next = ""; repeat = ""
