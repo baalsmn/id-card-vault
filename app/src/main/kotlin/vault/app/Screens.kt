@@ -1,14 +1,29 @@
 package vault.app
 
 import android.graphics.BitmapFactory
+import android.content.pm.ActivityInfo
+import androidx.compose.foundation.background
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -34,6 +49,10 @@ fun App(model: VaultModel, activity: FragmentActivity, modifier: Modifier) {
         CameraScreen(model, screen.back)
         return
     }
+    if (screen is Screen.Viewer) {
+        CardViewer(model, screen.id, screen.back, activity)
+        return
+    }
     BackHandler(screen is Screen.Edit || screen is Screen.Settings) { model.message = ""; model.screen = Screen.Cards }
     Column(modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (model.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -45,7 +64,7 @@ fun App(model: VaultModel, activity: FragmentActivity, modifier: Modifier) {
             Screen.Cards -> CardList(model)
             is Screen.Edit -> Editor(model, screen.id)
             Screen.Settings -> SettingsScreen(model, activity)
-            is Screen.Camera -> Unit
+            is Screen.Camera, is Screen.Viewer -> Unit
         }
     }
 }
@@ -145,22 +164,76 @@ private fun ColumnScope.CardList(model: VaultModel) {
         TextButton({ model.lock() }) { Text("Lock") }
     }
     if (model.cards.isEmpty()) Text("No cards yet.")
-    LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    LazyVerticalGrid(
+        GridCells.Fixed(2), Modifier.weight(1f),
+        horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
         items(model.cards, key = { it.id }) { card ->
-            ElevatedCard(Modifier.fillMaxWidth().clickable { model.message = ""; model.edit(card) }) {
-                Column(Modifier.padding(16.dp)) {
-                    Text(card.title, style = MaterialTheme.typography.titleMedium)
-                    if (card.expiry.isNotEmpty()) Text("Expires ${card.expiry}")
-                }
+            Column(
+                Modifier.clickable { model.message = ""; model.edit(card) },
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Thumbnail(card.front)
+                Text(card.title, style = MaterialTheme.typography.titleSmall, maxLines = 2,
+                    overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 6.dp))
             }
         }
     }
 }
 
+/** A small, memory-light copy of the card photo for the grid. */
 @Composable
-private fun Photo(bytes: ByteArray) {
+private fun Thumbnail(bytes: ByteArray) {
+    val bitmap = remember(bytes) {
+        val opts = BitmapFactory.Options().apply { inSampleSize = 4 }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)?.asImageBitmap()
+    }
+    val shape = RoundedCornerShape(8.dp)
+    Box(Modifier.fillMaxWidth().aspectRatio(CARD_RATIO).clip(shape).background(MaterialTheme.colorScheme.surfaceVariant)) {
+        if (bitmap != null) Image(bitmap, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+    }
+}
+
+@Composable
+private fun Photo(bytes: ByteArray, onClick: () -> Unit) {
     val bitmap = remember(bytes) { BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap() }
-    if (bitmap != null) Image(bitmap, null, Modifier.fillMaxWidth().aspectRatio(CARD_RATIO))
+    if (bitmap != null) Image(bitmap, "Open full screen",
+        Modifier.fillMaxWidth().aspectRatio(CARD_RATIO).clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick))
+}
+
+/** The card photos full screen in landscape: swipe between front and back, X goes back to the details. */
+@Composable
+private fun CardViewer(model: VaultModel, id: String?, startBack: Boolean, activity: FragmentActivity) {
+    val photos = listOfNotNull(model.draft.front, model.draft.back)
+    val close = { model.screen = Screen.Edit(id) }
+    BackHandler(onBack = close)
+    DisposableEffect(Unit) {
+        activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        val bars = WindowCompat.getInsetsController(activity.window, activity.window.decorView)
+        bars.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        bars.hide(WindowInsetsCompat.Type.systemBars())
+        onDispose {
+            bars.show(WindowInsetsCompat.Type.systemBars())
+            activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        }
+    }
+    if (photos.isEmpty()) { LaunchedEffect(Unit) { close() }; return }
+    val pager = rememberPagerState(if (startBack && photos.size > 1) 1 else 0) { photos.size }
+    Box(Modifier.fillMaxSize().background(Color.Black)) {
+        HorizontalPager(pager, Modifier.fillMaxSize()) { page ->
+            val bytes = photos[page]
+            val bitmap = remember(bytes) { BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap() }
+            if (bitmap != null) Image(bitmap, if (page == 0) "Front" else "Back",
+                Modifier.fillMaxSize().padding(12.dp), contentScale = ContentScale.Fit)
+        }
+        if (photos.size > 1) Text(
+            if (pager.currentPage == 0) "Front · swipe for back" else "Back · swipe for front",
+            Modifier.align(Alignment.BottomCenter).padding(12.dp), color = Color.White.copy(alpha = 0.7f),
+        )
+        FilledTonalIconButton(close, Modifier.align(Alignment.TopEnd).padding(16.dp).size(48.dp)) {
+            Text("✕", style = MaterialTheme.typography.titleLarge)
+        }
+    }
 }
 
 @Composable
@@ -169,9 +242,10 @@ private fun Editor(model: VaultModel, id: String?) = Column(
 ) {
     val d = model.draft
     var confirmDelete by remember { mutableStateOf(false) }
-    d.front?.let { Photo(it) }
+    if (d.front != null || d.back != null) Text("Tap a photo to see it full screen", style = MaterialTheme.typography.bodySmall)
+    d.front?.let { Photo(it) { model.screen = Screen.Viewer(id, false) } }
     OutlinedButton({ model.capture(id, false) }) { Text(if (d.front == null) "Photograph front" else "Retake front") }
-    d.back?.let { Photo(it) }
+    d.back?.let { Photo(it) { model.screen = Screen.Viewer(id, true) } }
     OutlinedButton({ model.capture(id, true) }) { Text(if (d.back == null) "Photograph back (optional)" else "Retake back") }
 
     Field("Title, e.g. Personal ID", d.title) { d.title = it }

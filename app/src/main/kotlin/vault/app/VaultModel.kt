@@ -18,6 +18,7 @@ sealed class Screen {
     object Cards : Screen()
     class Edit(val id: String?) : Screen()
     class Camera(val back: Boolean) : Screen()
+    class Viewer(val id: String?, val back: Boolean) : Screen()
     object Settings : Screen()
 }
 

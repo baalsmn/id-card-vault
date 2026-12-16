@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Matrix
+import android.graphics.Rect
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.ImageCapture
@@ -29,13 +30,15 @@ import androidx.core.content.ContextCompat
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
+import vault.CardEdges
 import vault.OcrParser
 import java.io.ByteArrayOutputStream
 import kotlin.math.min
 import kotlin.math.roundToInt
 
 const val CARD_RATIO = 1.586f // ID-1 card format
-private const val FRAME_WIDTH = 0.92f
+private const val FRAME_WIDTH = 0.84f
+private const val MARGIN = 0.06f
 
 /** The photo stays in memory: it is never written to disk or the gallery unencrypted. */
 @Composable
@@ -93,7 +96,7 @@ fun CameraScreen(model: VaultModel, back: Boolean) {
     }
 }
 
-/** Rotate upright, then cut out the area that was inside the on-screen frame. */
+/** Rotate upright, cut out the frame plus a margin, then trim to the card's own edges when they can be found. */
 private fun crop(image: ImageProxy, viewRatio: Float): Bitmap {
     val full = image.toBitmap()
     val r = image.cropRect
@@ -102,10 +105,37 @@ private fun crop(image: ImageProxy, viewRatio: Float): Bitmap {
 
     // The visible part of the photo has the same shape as the preview.
     val visibleW = min(upright.width.toFloat(), upright.height * viewRatio)
-    val w = (visibleW * FRAME_WIDTH).roundToInt()
-    val h = (w / CARD_RATIO).roundToInt().coerceAtMost(upright.height)
-    val cut = Bitmap.createBitmap(upright, (upright.width - w) / 2, (upright.height - h) / 2, w, h)
-    return if (w > 1600) Bitmap.createScaledBitmap(cut, 1600, (1600 / CARD_RATIO).roundToInt(), true) else cut
+    val frameW = visibleW * FRAME_WIDTH
+    val frameH = frameW / CARD_RATIO
+    // Look a bit outside the frame too, in case the card wasn't lined up exactly.
+    val mw = (frameW * (1 + 2 * MARGIN)).roundToInt().coerceAtMost(upright.width)
+    val mh = (frameH + frameW * 2 * MARGIN).roundToInt().coerceAtMost(upright.height)
+    val area = Bitmap.createBitmap(upright, (upright.width - mw) / 2, (upright.height - mh) / 2, mw, mh)
+
+    val edges = findEdges(area)
+    val cut = if (edges != null) {
+        Bitmap.createBitmap(area, edges.left, edges.top, edges.width(), edges.height())
+    } else {
+        // No clear card edge: keep what was inside the frame.
+        val w = frameW.roundToInt().coerceAtMost(mw)
+        val h = frameH.roundToInt().coerceAtMost(mh)
+        Bitmap.createBitmap(area, (mw - w) / 2, (mh - h) / 2, w, h)
+    }
+    val outW = min(cut.width, 1600)
+    return Bitmap.createScaledBitmap(cut, outW, (outW / CARD_RATIO).roundToInt(), true)
+}
+
+private fun findEdges(area: Bitmap): Rect? {
+    val scale = 400f / area.width
+    val w = 400
+    val h = (area.height * scale).roundToInt().coerceAtLeast(1)
+    val small = Bitmap.createScaledBitmap(area, w, h, true)
+    val px = IntArray(w * h).also { small.getPixels(it, 0, w, 0, 0, w, h) }
+    val gray = IntArray(px.size) { (((px[it] shr 16) and 255) * 3 + ((px[it] shr 8) and 255) * 6 + (px[it] and 255)) / 10 }
+    val e = CardEdges.find(gray, w, h, CARD_RATIO) ?: return null
+    fun up(v: Int, max: Int) = (v / scale).roundToInt().coerceIn(0, max)
+    val rect = Rect(up(e[0], area.width), up(e[1], area.height), up(e[2], area.width), up(e[3], area.height))
+    return rect.takeIf { it.width() > 50 && it.height() > 30 }
 }
 
 private fun accept(model: VaultModel, card: Bitmap, back: Boolean) {
