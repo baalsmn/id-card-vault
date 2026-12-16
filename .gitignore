@@ -1,0 +1,9 @@
+.gradle/
+.idea/
+build/
+local.properties
+*.apk
+*.idvault
+*.jks
+*.p12
+*.base64.txt
