@@ -18,7 +18,7 @@ class MainActivity : FragmentActivity() {
         // No screenshots, screen recording or app-switcher preview.
         window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
         setContent {
-            MaterialTheme(colorScheme = darkColorScheme()) {
+            MaterialTheme(colorScheme = model.look.scheme()) {
                 Surface(Modifier.fillMaxSize()) { App(model, this, Modifier.safeDrawingPadding()) }
             }
         }

@@ -3,6 +3,9 @@ package vault.app
 import android.graphics.BitmapFactory
 import android.content.pm.ActivityInfo
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -14,6 +17,7 @@ import androidx.compose.ui.autofill.ContentType
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.contentType
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.draw.clip
@@ -379,5 +383,27 @@ private fun SettingsScreen(model: VaultModel, activity: FragmentActivity) = Colu
         model.newRecoveryKey(current.toCharArray())
         current = ""
     }, enabled = !model.busy && current.isNotEmpty()) { Text("New recovery key (needs current passphrase)") }
+    HorizontalDivider()
+    Text("Look", style = MaterialTheme.typography.titleMedium)
+    Text("Background")
+    Swatches(BACKGROUNDS.map { it.color to it.name }, model.look.background) { model.look.setBackground(it) }
+    Text("Accent colour")
+    Swatches(ACCENTS.map { it.color to it.name }, model.look.accent) { model.look.setAccent(it) }
     TextButton({ model.message = ""; model.screen = Screen.Cards }) { Text("Back") }
+}
+
+/** A row of colour circles; the chosen one has a ring and its name shows below. */
+@Composable
+private fun Swatches(colors: List<Pair<Color, String>>, chosen: Int, pick: (Int) -> Unit) {
+    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        colors.forEachIndexed { i, (c, name) ->
+            val ring = if (i == chosen) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
+            Box(
+                Modifier.size(44.dp).clip(CircleShape).border(if (i == chosen) 3.dp else 1.dp, ring, CircleShape)
+                    .padding(4.dp).clip(CircleShape).background(c)
+                    .clickable { pick(i) }.semantics { contentDescription = name },
+            )
+        }
+    }
+    Text(colors[chosen].second, style = MaterialTheme.typography.bodySmall)
 }

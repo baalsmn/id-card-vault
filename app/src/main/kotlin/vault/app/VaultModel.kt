@@ -41,6 +41,7 @@ class VaultModel(app: Application) : AndroidViewModel(app) {
     private var session: Vault.Session? = null
     private var job: Job? = null
     val biometric = BiometricStore(app)
+    val look = ThemePrefs(app)
 
     var screen by mutableStateOf<Screen>(Screen.Start)
     var cards by mutableStateOf(listOf<Card>())
