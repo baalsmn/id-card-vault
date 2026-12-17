@@ -9,6 +9,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.ui.graphics.graphicsLayer
+import sh.calvin.reorderable.ReorderableItem
+import sh.calvin.reorderable.rememberReorderableLazyGridState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -54,6 +58,12 @@ private const val MIN_PASSPHRASE = 12
 @Composable
 fun App(model: VaultModel, activity: FragmentActivity, modifier: Modifier) {
     val screen = model.screen
+    // Messages pop up over every screen, so they can't be missed.
+    if (model.message.isNotEmpty()) AlertDialog(
+        onDismissRequest = { model.message = "" },
+        text = { Text(model.message, style = MaterialTheme.typography.bodyLarge) },
+        confirmButton = { TextButton({ model.message = "" }) { Text("OK") } },
+    )
     if (screen is Screen.Camera) {
         BackHandler { model.screen = Screen.Edit(model.editingId) }
         CameraScreen(model, screen.back)
@@ -74,7 +84,6 @@ fun App(model: VaultModel, activity: FragmentActivity, modifier: Modifier) {
         horizontalAlignment = if (centered) Alignment.CenterHorizontally else Alignment.Start,
     ) {
         if (model.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-        if (model.message.isNotEmpty()) Text(model.message, color = MaterialTheme.colorScheme.tertiary, textAlign = if (centered) TextAlign.Center else null)
         when (screen) {
             Screen.Start -> Start(model)
             Screen.Restore -> RestoreScreen(model)
@@ -235,18 +244,26 @@ private fun ColumnScope.CardList(model: VaultModel) {
         TextButton({ model.lock() }) { Text("Lock") }
     }
     if (model.cards.isEmpty()) Text("No cards yet.")
+    else if (model.cards.size > 1) Text("Hold and drag a card to move it", style = MaterialTheme.typography.bodySmall)
+    val gridState = rememberLazyGridState()
+    val reorder = rememberReorderableLazyGridState(gridState) { from, to -> model.move(from.index, to.index) }
     LazyVerticalGrid(
-        GridCells.Fixed(2), Modifier.weight(1f),
+        GridCells.Fixed(2), Modifier.weight(1f), state = gridState,
         horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         items(model.cards, key = { it.id }) { card ->
+            ReorderableItem(reorder, key = card.id) { dragging ->
             Column(
-                Modifier.clickable { model.message = ""; model.edit(card) },
+                Modifier
+                    .graphicsLayer { if (dragging) { scaleX = 1.06f; scaleY = 1.06f; alpha = 0.9f } }
+                    .longPressDraggableHandle(onDragStopped = { model.saveOrder() })
+                    .clickable { model.message = ""; model.edit(card) },
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Thumbnail(card.front)
                 Text(card.title, style = MaterialTheme.typography.titleSmall, maxLines = 2,
                     overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 6.dp))
+            }
             }
         }
     }

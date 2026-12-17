@@ -26,6 +26,19 @@ class VaultTest {
         assertArrayEquals(byteArrayOf(1, 2, 3), c.front)
     }
 
+    @Test fun orderIsKeptAndSurvivesBackup() {
+        val dir = tmp.newFolder()
+        val s = vault(dir).create(pass, fast).first
+        val a = card("A"); val b = card("B"); val c = card("C")
+        listOf(a, b, c).forEach { s.save(it) }
+        s.saveOrder(listOf(c.id, a.id, b.id))
+        assertEquals(listOf("C", "A", "B"), vault(dir).unlock(Secret.Passphrase(pass)).cards().map { it.title })
+        val d = card("D"); s.save(d)
+        assertEquals(listOf("C", "A", "B", "D"), s.cards().map { it.title })
+        val restored = vault().restore(backup(s).inputStream(), Secret.Passphrase(pass))
+        assertEquals(listOf("C", "A", "B", "D"), restored.cards().map { it.title })
+    }
+
     @Test fun eraseAllowsNewVault() {
         val dir = tmp.newFolder()
         vault(dir).create(pass, fast).first.save(card())

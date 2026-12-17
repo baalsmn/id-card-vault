@@ -140,6 +140,21 @@ class VaultModel(app: Application) : AndroidViewModel(app) {
         work("Could not save", { s.save(card); s.cards() }) { cards = it; draft = Draft(); screen = Screen.Cards }
     }
 
+    /** Moves a card while it is being dragged; the order is saved when the drag ends. */
+    fun move(from: Int, to: Int) {
+        cards = cards.toMutableList().apply { add(to, removeAt(from)) }
+    }
+
+    fun saveOrder() {
+        val s = session ?: return
+        val ids = cards.map { it.id }
+        viewModelScope.launch(Dispatchers.Default) {
+            try { s.saveOrder(ids) } catch (e: Exception) {
+                withContext(Dispatchers.Main) { message = "Could not save the card order" }
+            }
+        }
+    }
+
     fun delete(id: String) {
         val s = session ?: return
         work("Could not delete", { s.delete(id); s.cards() }) { cards = it; draft = Draft(); screen = Screen.Cards }

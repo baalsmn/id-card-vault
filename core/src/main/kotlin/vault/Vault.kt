@@ -8,6 +8,8 @@ import java.util.UUID
 
 private const val VAULT_MAGIC = 0x49445631 // "IDV1"
 private const val BACKUP_MAGIC = 0x49444231 // "IDB1"
+private const val ORDER = "order"
+private val ORDER_AAD = "order".toByteArray()
 private const val MAX_BACKUP = 200 * 1024 * 1024
 private const val MAX_CARDS = 1000
 
@@ -121,6 +123,7 @@ class Vault(private val root: File) {
         File(staging, "items").mkdirs()
         writeAtomic(File(staging, "header"), headerBytes)
         cards.forEach { writeCard(File(staging, "items"), dek, it) }
+        writeOrder(staging, dek, cards.map { it.id }) // backups hold the cards in the user's order
         if (dir.exists()) check(dir.renameTo(old)) { "Could not replace vault" }
         check(staging.renameTo(dir)) { "Could not install restored vault" }
         old.deleteRecursively()
@@ -148,10 +151,28 @@ class Vault(private val root: File) {
             return RecoveryKey.encode(recovery)
         }
 
-        fun cards(): List<Card> = File(dir, "items").listFiles().orEmpty()
-            .filter { !it.name.endsWith(".tmp") }
-            .map { readCard(it) }
-            .sortedBy { it.title.lowercase() }
+        /** Cards in the order the user arranged them; cards not yet placed go last, by title. */
+        fun cards(): List<Card> {
+            val all = File(dir, "items").listFiles().orEmpty()
+                .filter { !it.name.endsWith(".tmp") }
+                .map { readCard(it) }
+                .sortedBy { it.title.lowercase() }
+            val rank = order().withIndex().associate { (i, id) -> id to i }
+            return all.sortedBy { rank[it.id] ?: Int.MAX_VALUE }
+        }
+
+        /** Remembers the card order. Stored encrypted, like the cards. */
+        fun saveOrder(ids: List<String>) = writeOrder(dir, key(), ids)
+
+        private fun order(): List<String> {
+            val f = File(dir, ORDER)
+            if (!f.isFile) return emptyList()
+            return try {
+                String(Crypto.open(key(), f.readBytes(), ORDER_AAD)).split('\n').filter { it.isNotEmpty() }
+            } catch (e: Exception) {
+                emptyList() // a damaged order file only loses the arrangement
+            }
+        }
 
         fun save(card: Card) = writeCard(File(dir, "items"), key(), card)
 
@@ -210,6 +231,9 @@ class Vault(private val root: File) {
         require(UUID.fromString(id).toString() == id) { "Bad card id" }
         return File(items, id)
     }
+
+    private fun writeOrder(vaultDir: File, dek: ByteArray, ids: List<String>) =
+        writeAtomic(File(vaultDir, ORDER), Crypto.seal(dek, ids.joinToString("\n").toByteArray(), ORDER_AAD))
 
     private fun writeCard(items: File, dek: ByteArray, card: Card) {
         val bos = ByteArrayOutputStream()
