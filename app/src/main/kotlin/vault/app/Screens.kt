@@ -69,6 +69,13 @@ fun App(model: VaultModel, activity: FragmentActivity, modifier: Modifier) {
         CameraScreen(model, screen.back)
         return
     }
+    if (screen is Screen.Crop) {
+        val pending = model.pendingCrop
+        if (pending == null) { LaunchedEffect(Unit) { model.screen = Screen.Edit(model.editingId) }; return }
+        BackHandler { model.pendingCrop = null; model.screen = Screen.Camera(screen.back) }
+        CropScreen(model, pending, screen.back, modifier)
+        return
+    }
     if (screen is Screen.Viewer) {
         CardViewer(model, screen.id, screen.back, activity)
         return
@@ -93,7 +100,7 @@ fun App(model: VaultModel, activity: FragmentActivity, modifier: Modifier) {
             Screen.Cards -> CardList(model)
             is Screen.Edit -> Editor(model, screen.id)
             Screen.Settings -> SettingsScreen(model, activity)
-            is Screen.Camera, is Screen.Viewer -> Unit
+            is Screen.Camera, is Screen.Viewer, is Screen.Crop -> Unit
         }
     }
 }

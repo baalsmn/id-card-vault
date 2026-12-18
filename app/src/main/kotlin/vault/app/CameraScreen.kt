@@ -4,7 +4,10 @@ import android.Manifest
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Matrix
+import android.graphics.Canvas as AndroidCanvas
+import android.graphics.Paint
 import android.graphics.Rect
+import android.graphics.RectF
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.ImageCapture
@@ -38,7 +41,7 @@ import kotlin.math.roundToInt
 
 const val CARD_RATIO = 1.586f // ID-1 card format
 private const val FRAME_WIDTH = 0.84f
-private const val MARGIN = 0.06f
+private const val MARGIN = 0.08f
 
 /** The photo stays in memory: it is never written to disk or the gallery unencrypted. */
 @Composable
@@ -80,8 +83,9 @@ fun CameraScreen(model: VaultModel, back: Boolean) {
                 taking = true
                 controller.takePicture(ContextCompat.getMainExecutor(context), object : ImageCapture.OnImageCapturedCallback() {
                     override fun onCaptureSuccess(image: ImageProxy) {
-                        val card = image.use { crop(it, viewRatio) }
-                        accept(model, card, back)
+                        val area = image.use { frameArea(it, viewRatio) }
+                        model.pendingCrop = PendingCrop(area, suggestCorners(area))
+                        model.screen = Screen.Crop(back)
                     }
 
                     override fun onError(e: ImageCaptureException) {
@@ -96,8 +100,8 @@ fun CameraScreen(model: VaultModel, back: Boolean) {
     }
 }
 
-/** Rotate upright, cut out the frame plus a margin, then trim to the card's own edges when they can be found. */
-private fun crop(image: ImageProxy, viewRatio: Float): Bitmap {
+/** Rotate upright and cut out the frame plus a margin, so the outline can be moved a little beyond the frame. */
+private fun frameArea(image: ImageProxy, viewRatio: Float): Bitmap {
     val full = image.toBitmap()
     val r = image.cropRect
     val turn = Matrix().apply { postRotate(image.imageInfo.rotationDegrees.toFloat()) }
@@ -107,22 +111,32 @@ private fun crop(image: ImageProxy, viewRatio: Float): Bitmap {
     val visibleW = min(upright.width.toFloat(), upright.height * viewRatio)
     val frameW = visibleW * FRAME_WIDTH
     val frameH = frameW / CARD_RATIO
-    // Look a bit outside the frame too, in case the card wasn't lined up exactly.
     val mw = (frameW * (1 + 2 * MARGIN)).roundToInt().coerceAtMost(upright.width)
     val mh = (frameH + frameW * 2 * MARGIN).roundToInt().coerceAtMost(upright.height)
     val area = Bitmap.createBitmap(upright, (upright.width - mw) / 2, (upright.height - mh) / 2, mw, mh)
+    // Keep the working copy a sensible size: the saved card is at most 1600 pixels wide anyway.
+    return if (area.width > 2000) Bitmap.createScaledBitmap(area, 2000, (area.height * 2000f / area.width).roundToInt(), true) else area
+}
 
-    val edges = findEdges(area)
-    val cut = if (edges != null) {
-        Bitmap.createBitmap(area, edges.left, edges.top, edges.width(), edges.height())
-    } else {
-        // No clear card edge: keep what was inside the frame.
-        val w = frameW.roundToInt().coerceAtMost(mw)
-        val h = frameH.roundToInt().coerceAtMost(mh)
-        Bitmap.createBitmap(area, (mw - w) / 2, (mh - h) / 2, w, h)
+/** Suggested card outline: the detected card edges, or the on-screen frame. Corners clockwise from top left. */
+fun suggestCorners(area: Bitmap): FloatArray {
+    val r = findEdges(area)?.let { RectF(it) } ?: run {
+        val frameW = area.width / (1 + 2 * MARGIN)
+        val frameH = frameW / CARD_RATIO
+        RectF((area.width - frameW) / 2, (area.height - frameH) / 2, (area.width + frameW) / 2, (area.height + frameH) / 2)
     }
-    val outW = min(cut.width, 1600)
-    return Bitmap.createScaledBitmap(cut, outW, (outW / CARD_RATIO).roundToInt(), true)
+    return floatArrayOf(r.left, r.top, r.right, r.top, r.right, r.bottom, r.left, r.bottom)
+}
+
+/** Cuts out the four-cornered outline and straightens it into a flat card picture. */
+fun straighten(area: Bitmap, corners: FloatArray): Bitmap {
+    val w = 1600
+    val h = (w / CARD_RATIO).roundToInt()
+    val m = Matrix()
+    m.setPolyToPoly(corners, 0, floatArrayOf(0f, 0f, w.toFloat(), 0f, w.toFloat(), h.toFloat(), 0f, h.toFloat()), 0, 4)
+    val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+    AndroidCanvas(out).drawBitmap(area, m, Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG))
+    return out
 }
 
 private fun findEdges(area: Bitmap): Rect? {
@@ -138,7 +152,7 @@ private fun findEdges(area: Bitmap): Rect? {
     return rect.takeIf { it.width() > 50 && it.height() > 30 }
 }
 
-private fun accept(model: VaultModel, card: Bitmap, back: Boolean) {
+fun accept(model: VaultModel, card: Bitmap, back: Boolean) {
     val jpeg = ByteArrayOutputStream().also { card.compress(Bitmap.CompressFormat.JPEG, 90, it) }.toByteArray()
     val draft = model.draft
     if (back) draft.back = jpeg else draft.front = jpeg

@@ -20,6 +20,7 @@ sealed class Screen {
     object Cards : Screen()
     class Edit(val id: String?) : Screen()
     class Camera(val back: Boolean) : Screen()
+    class Crop(val back: Boolean) : Screen()
     class Viewer(val id: String?, val back: Boolean) : Screen()
     object Settings : Screen()
 }
@@ -36,6 +37,9 @@ class Draft(card: Card? = null) {
     var recognised by mutableStateOf("")
 }
 
+/** A photo waiting for the user to confirm or adjust the card outline. Memory only. */
+class PendingCrop(val area: android.graphics.Bitmap, val corners: FloatArray)
+
 class VaultModel(app: Application) : AndroidViewModel(app) {
     private val vault = Vault(app.filesDir)
     private var session: Vault.Session? = null
@@ -48,6 +52,7 @@ class VaultModel(app: Application) : AndroidViewModel(app) {
         private set
     var draft = Draft()
         private set
+    var pendingCrop: PendingCrop? = null
     var busy by mutableStateOf(false)
         private set
     var message by mutableStateOf("")
@@ -107,6 +112,7 @@ class VaultModel(app: Application) : AndroidViewModel(app) {
         session = null
         cards = emptyList()
         draft = Draft()
+        pendingCrop = null
         busy = false
         message = ""
         pickerOpen = false
