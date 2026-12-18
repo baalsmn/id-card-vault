@@ -13,7 +13,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
@@ -78,6 +82,7 @@ fun CropScreen(model: VaultModel, pending: PendingCrop, back: Boolean, modifier:
                     drawCircle(Color.White, (if (i == active) 16 else 12).dp.toPx(), p)
                     drawCircle(accent, (if (i == active) 12 else 8).dp.toPx(), p)
                 }
+                if (active >= 0) magnifier(image, corners, active, s, accent)
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -90,4 +95,35 @@ fun CropScreen(model: VaultModel, pending: PendingCrop, back: Boolean, modifier:
             }) { Text("Use") }
         }
     }
+}
+
+private const val ZOOM = 3f
+
+/** A round magnified view of the area around the corner being dragged, with a crosshair on the exact spot. */
+private fun DrawScope.magnifier(image: ImageBitmap, corners: List<Float>, active: Int, s: Float, accent: Color) {
+    val r = 64.dp.toPx()
+    val gap = 8.dp.toPx()
+    val px = corners[2 * active]; val py = corners[2 * active + 1]
+    val finger = Offset(px * s, py * s)
+    // Sit in the top corner away from the finger, or the bottom one if the finger is near the top.
+    val x = if (finger.x < size.width / 2) size.width - r - gap else r + gap
+    val y = if (finger.y < r * 2 + gap * 2) size.height - r - gap else r + gap
+    val center = Offset(x, y)
+    val circle = Path().apply { addOval(androidx.compose.ui.geometry.Rect(center, r)) }
+    val z = ZOOM * s
+    clipPath(circle) {
+        drawRect(Color.Black)
+        withTransform({
+            translate(center.x - px * z, center.y - py * z)
+            scale(z, z, Offset.Zero)
+        }) {
+            drawImage(image)
+            val pts = List(4) { Offset(corners[2 * it], corners[2 * it + 1]) }
+            for (i in 0 until 4) drawLine(accent, pts[i], pts[(i + 1) % 4], 2.dp.toPx() / z)
+        }
+        val arm = 10.dp.toPx()
+        drawLine(Color.White, center - Offset(arm, 0f), center + Offset(arm, 0f), 1.5f.dp.toPx())
+        drawLine(Color.White, center - Offset(0f, arm), center + Offset(0f, arm), 1.5f.dp.toPx())
+    }
+    drawCircle(Color.White, r, center, style = Stroke(3.dp.toPx()))
 }

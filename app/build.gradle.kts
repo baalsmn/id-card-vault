@@ -13,6 +13,8 @@ android {
         targetSdk = 35
         versionCode = (findProperty("buildNumber") as String?)?.toInt() ?: 1
         versionName = "0.1"
+        // Practically every phone that runs Android 11+ is 64-bit ARM; the other CPU types tripled the size.
+        ndk { abiFilters += "arm64-v8a" }
     }
     // The key comes from the environment (GitHub secrets); it is never stored in the repository.
     val keystore = System.getenv("KEYSTORE_FILE")
@@ -28,13 +30,18 @@ android {
     buildTypes {
         release {
             if (keystore != null) signingConfig = signingConfigs.getByName("release")
-            isMinifyEnabled = false
+            // Removes the unused parts of the libraries (most of BouncyCastle, Compose, ML Kit).
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     kotlinOptions { jvmTarget = "17" }
     buildFeatures { compose = true }
-    packaging { resources.excludes += "META-INF/versions/9/OSGI-INF/MANIFEST.MF" }
+    packaging {
+        resources.excludes += listOf("META-INF/versions/9/OSGI-INF/MANIFEST.MF", "org/bouncycastle/**", "META-INF/*.kotlin_module")
+    }
 }
 
 dependencies {
